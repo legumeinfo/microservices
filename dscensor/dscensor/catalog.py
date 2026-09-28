@@ -7,8 +7,8 @@ resident rather than a per-object lookup.
 
 The document comes from ``lis-autocontent populate-catalog``: one JSON file
 covering every collection, built from a datastore-metadata checkout with no
-network access. Loading it is optional; when no catalog is configured the
-service behaves exactly as before.
+network access. This is a library module for projects that use DSCensor's node
+code directly; the DSCensor microservice does not load or serve the catalog.
 
 Two invariants callers depend on:
 
@@ -16,8 +16,9 @@ Two invariants callers depend on:
   CHECKSUM and the file list is authoritative. ``"unknown"`` means it did not,
   so an empty ``files`` list says nothing about whether indexes exist. Treating
   those the same reports streamable data as unreadable.
-* Every response carries the catalog's build provenance. A consumer reasoning
-  over a catalog built weeks ago must be able to see that it is doing so.
+* Results should be reported with the catalog's build provenance
+  (:meth:`CatalogController.provenance`). A consumer reasoning over a catalog
+  built weeks ago must be able to see that it is doing so.
 """
 
 from __future__ import annotations
@@ -90,8 +91,8 @@ class CatalogController:
     def provenance(self) -> dict[str, Any]:
         """Build stamp for the loaded catalog.
 
-        Returned alongside every query result so staleness is visible at the
-        point of use rather than buried in a file nobody reads.
+        Report it alongside query results so staleness is visible at the point
+        of use rather than buried in a file nobody reads.
         """
         return {
             "loaded": self.loaded,
@@ -213,7 +214,8 @@ class CatalogController:
             )
         # NOTE: quality ordering is deferred with the metrics above. Sorting on
         # absent fields would silently produce catalog order while looking ranked,
-        # so the sort is off rather than inert, and `ranked` says which you got.
+        # so the sort is off rather than inert, and `assemblies_are_ranked()` says
+        # which you got.
         # rows.sort(
         #     key=lambda r: (
         #         r["busco_complete_pct"] if r["busco_complete_pct"] is not None else -1,

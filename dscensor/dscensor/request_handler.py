@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Optional
 
-from dscensor.catalog import CatalogController, CatalogError
 from dscensor.directed_graph import DirectedGraphController
 
 
 class RequestHandler:
     """Query layer over :class:`DirectedGraphController`."""
 
-    def __init__(self, nodes: str, catalog: Optional[str] = None):
+    def __init__(self, nodes: str):
         self.controller = DirectedGraphController(nodes)
-        # The catalog is optional: without one the node endpoints behave exactly
-        # as before and the catalog endpoints report that none is loaded. A bad
-        # catalog must not take the service down with it.
-        self.catalog = CatalogController()
-        if catalog:
-            try:
-                self.catalog = CatalogController(catalog)
-            except CatalogError as err:
-                logging.error(f"Catalog not loaded: {err}")
 
     def _nodes(self):
         """Yield the ``(name, data)`` tuples of every node in the graph."""

@@ -1,19 +1,15 @@
-"""Tests for the in-memory catalog controller and its HTTP endpoints.
+"""Tests for the in-memory catalog controller.
 
 No network and no real datastore: a small fixture catalog exercises the parsing,
 the tri-state index status, and the whole-store queries that the node digraph
 cannot answer.
 """
 
-import asyncio
 import json
 
 import pytest
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
 
 from dscensor.catalog import SUPPORTED_SCHEMA, CatalogController, CatalogError
-from dscensor.http_server import routes
 
 FIXTURE = {
     "schema": SUPPORTED_SCHEMA,
@@ -215,85 +211,3 @@ def test_indexed_files_build_absolute_urls(catalog):
     entry = rows[0]["files"][0]
     assert entry["url"].startswith("https://data.legumeinfo.org/Glycine/max/genomes/")
     assert entry["indexes"] == [".fai"]
-
-
-# --- HTTP surface ------------------------------------------------------------
-# Driven through aiohttp's own test utilities under asyncio.run rather than an
-# async-pytest plugin, so these tests add no dependency the service does not
-# already have.
-
-
-class _Handler:
-    """Minimal stand-in for RequestHandler: the routes only touch .catalog."""
-
-    def __init__(self, catalog):
-        self.catalog = catalog
-
-
-def _serve(catalog, coro):
-    """Run `coro(client)` against an app wired to `catalog`."""
-
-    async def run():
-        app = web.Application()
-        app.add_routes(routes)
-        app["handler"] = _Handler(catalog)
-        async with TestClient(TestServer(app)) as client:
-            return await coro(client)
-
-    return asyncio.run(run())
-
-
-def test_meta_endpoint_reports_staleness(catalog):
-    async def check(client):
-        return await (await client.get("/meta")).json()
-
-    body = _serve(catalog, check)
-    assert body["loaded"] is True
-    assert body["source_commit"] == "abc123def456"
-
-
-def test_endpoints_envelope_the_build_stamp(catalog):
-    """Every answer states which catalog produced it, so staleness is visible at
-    the point of use rather than buried in a file nobody reads."""
-
-    async def check(client):
-        return await (await client.get("/assemblies?genus=Glycine&species=max")).json()
-
-    body = _serve(catalog, check)
-    assert body["catalog"]["source_commit"] == "abc123def456"
-    assert body["count"] == 2
-    # the endpoint must state that the order is not a ranking
-    assert body["ranked"] is False
-
-
-def test_endpoints_503_without_a_catalog():
-    async def check(client):
-        return (
-            (await client.get("/collections")).status,
-            (await client.get("/meta")).status,
-        )
-
-    collections_status, meta_status = _serve(CatalogController(), check)
-    assert collections_status == 503
-    # /meta still answers, so a client can discover *why* the others are down
-    assert meta_status == 200
-
-
-def test_species_with_requires_a_type_parameter(catalog):
-    async def check(client):
-        bad = (await client.get("/species-with")).status
-        good = await (
-            await client.get("/species-with?type=diversity,expression")
-        ).json()
-        return bad, good
-
-    bad_status, body = _serve(catalog, check)
-    assert bad_status == 400
-    assert body["count"] == 1
-
-
-def test_lineage_endpoint_404s_on_a_miss(catalog):
-    async def check(client):
-        return (await client.get("/lineage/NoSuchThing")).status
-
-    assert _serve(catalog, check) == 404
