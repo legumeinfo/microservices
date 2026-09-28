@@ -308,22 +308,6 @@ class CatalogController:
             out.append(record)
         return out
 
-    def genome_assemblies(self, genus: str = "", species: str = "") -> list[str]:
-        """Assembly identifiers (``abbrev.strain.gnmN``) available for a scope.
-
-        Lets a caller answer "which assemblies exist for this species" without
-        listing collections -- the question behind most cross-assembly mistakes.
-        """
-        out = set()
-        for collection in self._filter(
-            genus=genus, species=species, collection_type="genomes"
-        ):
-            abbrev = collection.get("scientific_name_abbrev")
-            stem = ".".join(collection["id"].split(".")[:2])
-            if abbrev and stem:
-                out.add(f"{abbrev}.{stem}")
-        return sorted(out)
-
     def resolve_symbol(
         self, symbol: str, abbrev: str = ""
     ) -> list[dict[str, Any]]:
