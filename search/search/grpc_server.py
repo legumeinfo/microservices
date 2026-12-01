@@ -1,3 +1,5 @@
+import logging
+
 # dependencies
 import grpc
 from grpc.experimental import aio
@@ -40,11 +42,8 @@ class Search(search_pb2_grpc.SearchServicer):
         except aio.AbortError as e:
             raise e
         # raise an internal error to prevent non-gRPC info from being sent to users
-        except Exception as e:
-            # raise the exception after aborting so it gets logged
-            # NOTE: gRPC docs says abort should raise an error but it doesn't...
-            context.add_done_callback(self._exceptionCallbackFactory(e))
-            # return a gRPC INTERNAL error
+        except Exception:
+            logging.exception("Search request failed")
             await context.abort(grpc.StatusCode.INTERNAL, "Internal server error")
 
 

@@ -1,9 +1,5 @@
-# Python
-import logging
-
-# isort: split
-
 # dependencies
+from grpc import StatusCode
 from grpc.experimental import aio
 
 # isort: split
@@ -28,45 +24,35 @@ from chromosomeregion_service.v1 import chromosomeregion_pb2, chromosomeregion_p
 
 
 async def gene_search(query, address):
-    # fetch channel every time to support dynamic services
-    channel = aio.insecure_channel(address)
-    await channel.channel_ready()
-    stub = genesearch_pb2_grpc.GeneSearchStub(channel)
-    try:
-        results = await stub.Search(genesearch_pb2.GeneSearchRequest(query=query))
+    async with aio.insecure_channel(address) as channel:
+        stub = genesearch_pb2_grpc.GeneSearchStub(channel)
+        results = await stub.Search(
+            genesearch_pb2.GeneSearchRequest(query=query), timeout=20
+        )
         return results.genes
-    except Exception as e:
-        logging.error(e)
-        return []
 
 
 async def chromosome_search(query, address):
-    # fetch channel every time to support dynamic services
-    channel = aio.insecure_channel(address)
-    await channel.channel_ready()
-    stub = chromosomesearch_pb2_grpc.ChromosomeSearchStub(channel)
-    try:
+    async with aio.insecure_channel(address) as channel:
+        stub = chromosomesearch_pb2_grpc.ChromosomeSearchStub(channel)
         results = await stub.Search(
-            chromosomesearch_pb2.ChromosomeSearchRequest(query=query)
+            chromosomesearch_pb2.ChromosomeSearchRequest(query=query), timeout=20
         )
         return results.chromosomes
-    except Exception as e:
-        logging.error(e)
-        return []
 
 
 async def chromosome_region(chromosome, start, stop, address):
-    # fetch channel every time to support dynamic services
-    channel = aio.insecure_channel(address)
-    await channel.channel_ready()
-    stub = chromosomeregion_pb2_grpc.ChromosomeRegionStub(channel)
-    try:
-        response = await stub.Get(
-            chromosomeregion_pb2.ChromosomeRegionGetRequest(
-                chromosome=chromosome, start=start, stop=stop
+    async with aio.insecure_channel(address) as channel:
+        stub = chromosomeregion_pb2_grpc.ChromosomeRegionStub(channel)
+        try:
+            response = await stub.Get(
+                chromosomeregion_pb2.ChromosomeRegionGetRequest(
+                    chromosome=chromosome, start=start, stop=stop
+                ),
+                timeout=20,
             )
-        )
+        except aio.AioRpcError as error:
+            if error.code() == StatusCode.NOT_FOUND:
+                return []
+            raise
         return [response.region]
-    except Exception as e:
-        logging.error(e)
-        return []

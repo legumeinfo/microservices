@@ -158,7 +158,7 @@ New code follows the rules above; these existing spots don't yet:
 | --- | --- |
 | 12 services | HTTP flags are `--hhost`/`--hport`, not `--host`/`--port` |
 | `ds_utilities`, `linkouts` | `web.run_app` starts its own event loop, bypassing `__main__.py`'s signal handling |
-| `search`, `macro_synteny_blocks`, `macro_synteny_paf` | `grpc_client.py` opens a channel per call and never closes it; use `async with aio.insecure_channel(...)` |
+| `macro_synteny_blocks`, `macro_synteny_paf` | `grpc_client.py` opens a channel per call and never closes it; use `async with aio.insecure_channel(...)` |
 | `ds_utilities` | reads `ds_utilities.yaml` from its package, but the spec lives in `ds_utilities/openapi/`, outside it |
 | `dscensor` | its OpenAPI spec is documentation only; routes are registered by hand |
 
