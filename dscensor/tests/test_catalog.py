@@ -211,3 +211,90 @@ def test_indexed_files_build_absolute_urls(catalog):
     entry = rows[0]["files"][0]
     assert entry["url"].startswith("https://data.legumeinfo.org/Glycine/max/genomes/")
     assert entry["indexes"] == [".fai"]
+
+
+# --- pairwise data counts for both of its species ------------------------------
+# A synteny or alignment file is stored once, under one of its two genomes. These
+# tests pin down that species_with counts it for both species, and that list_types
+# still counts only what is filed under a species (it must agree with a listing by
+# type). Both directions have regressed before in clients of this catalog.
+def _with_pairs(tmp_path, pairs, taxa=None):
+    doc = json.loads(json.dumps(FIXTURE))
+    doc["pairwise"] = pairs
+    doc["taxa"] = taxa if taxa is not None else {
+        "Glycine/max": {"abbrev": "glyma"},
+        "Phaseolus/vulgaris": {"abbrev": "phavu"},
+        "Medicago/truncatula": {"abbrev": "medtr"},
+    }
+    doc["collections"].append({
+        "path": "Glycine/max/synteny/Wm82.gnm2.syn.HXNY", "id": "Wm82.gnm2.syn.HXNY",
+        "type": "synteny", "genus": "Glycine", "species": "max",
+        "base_url": "https://data.legumeinfo.org/Glycine/max/synteny/Wm82.gnm2.syn.HXNY",
+        "index_status": "known", "files": []})
+    doc["collections"].append({
+        "path": "Medicago/truncatula/genomes/A17_HM341.gnm4.YTTR",
+        "id": "A17_HM341.gnm4.YTTR", "type": "genomes", "genus": "Medicago",
+        "species": "truncatula", "scientific_name_abbrev": "medtr",
+        "base_url": "https://data.legumeinfo.org/Medicago/truncatula/genomes/A17_HM341.gnm4.YTTR",
+        "index_status": "known", "files": []})
+    path = tmp_path / "paired.json"
+    path.write_text(json.dumps(doc), encoding="UTF-8")
+    return CatalogController(str(path))
+
+
+SYNTENY_UNDER_SOYBEAN = [
+    {"a": "glyma.Wm82.gnm2", "b": "medtr.A17_HM341.gnm4", "kind": "synteny"},
+    {"a": "glyma.Wm82.gnm2", "b": "phavu.G19833.gnm1", "kind": "synteny"},
+]
+
+
+def _names(rows):
+    return [(r["genus"], r["species"]) for r in rows]
+
+
+def test_species_with_counts_a_pair_for_the_species_it_is_not_filed_under(tmp_path):
+    """Medicago owns no synteny collection: its pairs are filed under soybean."""
+    catalog = _with_pairs(tmp_path, SYNTENY_UNDER_SOYBEAN)
+    assert _names(catalog.species_with(["synteny"])) == [
+        ("Glycine", "max"), ("Medicago", "truncatula"), ("Phaseolus", "vulgaris")]
+
+
+def test_species_with_combines_pairwise_and_owned_types(tmp_path):
+    """Every named type is still required: the bean has expression and takes part in
+    synteny; soybean owns synteny but holds no expression collection here."""
+    catalog = _with_pairs(tmp_path, SYNTENY_UNDER_SOYBEAN)
+    assert _names(catalog.species_with(["synteny", "expression"])) == [
+        ("Phaseolus", "vulgaris")]
+    row = catalog.species_with(["synteny", "expression"])[0]
+    assert "synteny" in row["types"] and "expression" in row["types"]
+
+
+def test_an_alignment_pair_counts_as_genome_alignments(tmp_path):
+    catalog = _with_pairs(tmp_path, [
+        {"a": "glyma.Wm82.gnm4", "b": "medtr.A17_HM341.gnm4", "kind": "alignment"}])
+    assert _names(catalog.species_with(["genome_alignments"])) == [
+        ("Glycine", "max"), ("Medicago", "truncatula")]
+    # an alignment is not synteny: only the soybean synteny collection answers
+    assert _names(catalog.species_with(["synteny"])) == [("Glycine", "max")]
+
+
+def test_species_found_through_collection_abbreviations_without_a_taxa_table(tmp_path):
+    """Medicago's abbreviation is on its genome collection; no taxa entry is needed."""
+    catalog = _with_pairs(tmp_path, SYNTENY_UNDER_SOYBEAN, taxa={})
+    assert ("Medicago", "truncatula") in _names(catalog.species_with(["synteny"]))
+
+
+def test_pairs_naming_no_known_species_or_kind_are_ignored(tmp_path):
+    catalog = _with_pairs(tmp_path, [
+        {"a": "zzzzz.X1.gnm1", "b": "yyyyy.X2.gnm1", "kind": "synteny"},
+        {"a": "glyma.Wm82.gnm2", "b": "medtr.A17_HM341.gnm4", "kind": "mystery"},
+        {"kind": "synteny"}])
+    assert _names(catalog.species_with(["synteny"])) == [("Glycine", "max")]
+
+
+def test_list_types_still_counts_only_collections_filed_under_the_species(tmp_path):
+    """Participation must not leak into list_types: its counts must match a listing by
+    type, and Medicago has no synteny collection to list."""
+    catalog = _with_pairs(tmp_path, SYNTENY_UNDER_SOYBEAN)
+    assert catalog.list_types(genus="Medicago", species="truncatula") == {"genomes": 1}
+    assert catalog.list_types(genus="Glycine")["synteny"] == 1

@@ -147,12 +147,37 @@ class CatalogController:
             counts[collection["type"]] = counts.get(collection["type"], 0) + 1
         return dict(sorted(counts.items()))
 
+    # Collection type of each pairwise kind in the ``pairwise`` index.
+    PAIRWISE_TYPES = {"synteny": "synteny", "alignment": "genome_alignments"}
+
+    def _species_by_abbrev(self) -> dict[str, tuple]:
+        """{'glyma': ('Glycine', 'max')}, from the collections and the taxa table."""
+        out: dict[str, tuple] = {}
+        for collection in self.collections:
+            abbrev = collection.get("scientific_name_abbrev")
+            if abbrev:
+                out.setdefault(abbrev, (collection["genus"], collection["species"]))
+        for key, meta in (self.document.get("taxa") or {}).items():
+            parts = key.split("/")
+            if len(parts) == 2 and isinstance(meta, dict) and meta.get("abbrev"):
+                out.setdefault(meta["abbrev"], (parts[0], parts[1]))
+        return out
+
     def species_with(self, types: Iterable[str]) -> list[dict[str, Any]]:
-        """Species holding a collection of *every* named type.
+        """Species holding *every* named type of data.
 
         The co-availability question behind most study design ("which species
         have both diversity and expression data"). Crawling cannot answer it,
         because it requires knowing the whole store at once.
+
+        A pairwise type (synteny, genome_alignments) is data about both of its
+        genomes but is filed under only one of them, so a species has it when it
+        owns such a collection OR takes part in a pair of that kind on either side
+        of the ``pairwise`` index. Medicago owns no synteny collection yet takes
+        part in ten synteny pairs; counting owned collections alone left it out of
+        "which species have synteny". ``list_types`` still counts only collections
+        filed under the species, so its counts match what a listing by type finds.
+        ``types`` in each row is everything the species holds or takes part in.
         """
         wanted = {t.lower() for t in types if t}
         if not wanted:
@@ -161,6 +186,15 @@ class CatalogController:
         for collection in self.collections:
             key = (collection["genus"], collection["species"])
             available.setdefault(key, set()).add(collection["type"].lower())
+        species = self._species_by_abbrev()
+        for pair in self.document.get("pairwise", []):
+            ctype = self.PAIRWISE_TYPES.get(pair.get("kind", ""))
+            if not ctype:
+                continue
+            for genome in (pair.get("a", ""), pair.get("b", "")):
+                key = species.get(genome.split(".")[0])
+                if key:
+                    available.setdefault(key, set()).add(ctype)
         out = []
         for (genus, species), present in sorted(available.items()):
             if wanted <= present:
